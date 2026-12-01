@@ -23,6 +23,8 @@ export const LEG_MS = 220 * 1000;
 // for rests — make it aggressive and obvious." One notification, loud title,
 // naming the next exercise and set, kept on screen until dismissed where
 // the phone allows it (see public/push-sw.js).
+export const BUZZ_COUNT = 3;
+export const BUZZ_GAP_MS = 2000;
 export function nextSetLabel(state) {
   const sets = state?.inProgressWorkout?.sets || [];
   for (const ex of sets) {
@@ -171,9 +173,23 @@ export default async function handler(req, res) {
     const next = nextSetLabel(state);
     const subs = state.push.subscriptions || [];
     const codes = [];
-    const ok = await sendToSubscriptions(subs, {
-      kind: "rest", title: "⏰ REST'S UP — GO! 💪", body: next ? `Next: ${next}` : "Time for your next set", tag: "rest", url: "/", loud: true,
-    }, (sub, payload) => webpush.sendNotification(sub, payload, { TTL: 60, urgency: "high" }).catch((e) => { codes.push(e?.statusCode || null); throw e; }));
+    const note = { kind: "rest", title: "⏰ REST'S UP — GO! 💪", body: next ? `Next: ${next}` : "Time for your next set", tag: "rest", url: "/", loud: true };
+    const sendOnce = (list) => sendToSubscriptions(list, note,
+      (sub, payload) => webpush.sendNotification(sub, payload, { TTL: 60, urgency: "high" }).catch((e) => { codes.push(e?.statusCode || null); throw e; }));
+    const ok = await sendOnce(subs);
+    // Real report: "it just isn't aggressive enough on silent mode — I notice
+    // it but barely." An iPhone on silent gives one short tap per
+    // notification and web apps can't make it longer. So the same alert goes
+    // BUZZ_COUNT times, BUZZ_GAP_MS apart: each replaces the last (see
+    // public/push-sw.js), so it's still one notification on screen but three
+    // taps in a row, all within a few seconds of the rest ending. Stops as
+    // soon as they're back in the app or the next set is checked.
+    for (let i = 1; i < BUZZ_COUNT && ok > 0; i++) {
+      await sleep(BUZZ_GAP_MS);
+      const { data: again } = await supabaseAdmin.from("app_state").select("state").eq("user_id", userId).maybeSingle();
+      if (!shouldSendRestAlert(again?.state, alert.endAt)) break;
+      await sendOnce(again.state.push.subscriptions || []);
+    }
     // Into the same history as the scheduled reminders (see reminderHistory).
     if (ok > 0) {
       await Promise.resolve(supabaseAdmin.from("push_sent").upsert([{ user_id: userId, kind: `rest:${alert.endAt}`, day: localDay(state.push.tz) }], { onConflict: "user_id,kind,day", ignoreDuplicates: true })).catch(() => {});

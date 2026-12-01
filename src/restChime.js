@@ -88,12 +88,34 @@ export function scheduleRestChime(secondsFromNow) {
   }
 }
 
-// A buzz as well, where the phone supports it (Android; iPhones don't let
-// websites vibrate). Called when the countdown actually reaches zero.
+// A buzz as well (Android vibrates; iPhones get the haptic taps above). Not
+// tied to the sound's mute button — the buzz is the point on silent. Called when the countdown actually reaches zero.
 // Also the backstop for the chime: if the sound was asleep when the rest
 // ended (so what was set up never played), it's woken and played now.
+// iPhones (iOS 18 and later) give a system haptic tap when a "switch" style
+// checkbox is toggled — the only way a web app can make an iPhone buzz.
+// Real report: "it isn't aggressive enough on silent mode." Used in a burst
+// when the countdown hits zero with the app open; does nothing elsewhere.
+export function iosHapticTap() {
+  try {
+    if (typeof document === "undefined" || !document.body) return;
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.setAttribute("switch", "");
+    label.appendChild(input);
+    label.style.cssText = "position:fixed;opacity:0;pointer-events:none;width:1px;height:1px;overflow:hidden";
+    document.body.appendChild(label);
+    label.click();
+    label.remove();
+  } catch (e) {}
+}
+// Three quick groups of taps, about a second and a half in all.
+export const HAPTIC_BURST_MS = [0, 90, 180, 600, 690, 780, 1200, 1290, 1380];
+
 export function buzzRestDone() {
-  try { if (!isRestChimeMuted() && typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate([180, 90, 180]); } catch (e) {}
+  try { if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate([300, 120, 300, 120, 300]); } catch (e) {}
+  try { HAPTIC_BURST_MS.forEach((ms) => setTimeout(iosHapticTap, ms)); } catch (e) {}
   try {
     if (!isRestChimeMuted() && ctx && ctx.state !== "running") {
       Promise.resolve(ctx.resume()).then(() => { if (ctx.state === "running") scheduleRestChime(0); }).catch(() => {});

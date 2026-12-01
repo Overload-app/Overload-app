@@ -76,3 +76,24 @@ describe("rest chime on iPhone", () => {
     expect(made).toHaveLength(0);
   });
 });
+
+// Real report: "it isn't aggressive enough on silent mode — I notice it but
+// barely." iPhones only buzz a web app when a switch is toggled.
+describe("rest end buzz", () => {
+  test("a burst of iPhone switch taps, even with the rest sound muted, leaving nothing behind", () => {
+    vi.useFakeTimers();
+    try {
+      chime.setRestChimeMuted(true);
+      const taps = [];
+      const orig = HTMLElement.prototype.click;
+      HTMLElement.prototype.click = function () { if (this.tagName === "LABEL" && this.querySelector("input[switch]")) taps.push(1); return orig.call(this); };
+      chime.buzzRestDone();
+      vi.advanceTimersByTime(2000);
+      HTMLElement.prototype.click = orig;
+      expect(taps.length).toBe(chime.HAPTIC_BURST_MS.length);
+      expect(document.querySelectorAll("input[switch]").length).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
